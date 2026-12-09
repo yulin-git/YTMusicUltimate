@@ -27,7 +27,7 @@ concurrency:
 jobs:
   build:
     name: Build YTMusicUltimate
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     permissions:
       contents: write
 
@@ -37,6 +37,11 @@ jobs:
         with:
           path: main
           submodules: recursive
+
+      - name: Select Xcode 16.4
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          xcodebuild -version
 
       - name: Hide sensitive inputs
         uses: levibostian/action-hide-sensitive-inputs@v1
@@ -66,7 +71,7 @@ jobs:
         id: theos
         uses: actions/cache@v5.0.3
         env:
-          cache-name: theos_cache_344ee59
+          cache-name: theos_cache_344ee59_intel
         with:
           path: theos/
           key: ${{ env.cache-name }}
