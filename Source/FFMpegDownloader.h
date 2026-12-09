@@ -12,6 +12,9 @@
 @property (nonatomic, strong) NSString *tempName;
 @property (nonatomic, strong) NSString *mediaName;
 @property (nonatomic) NSInteger duration;
+@property (nonatomic, strong) NSString *songTitle;
+@property (nonatomic, strong) NSString *songAuthor;
+@property (nonatomic, strong) NSString *coverURLString;
 - (void)downloadAudio:(NSString *)audioURL;
 - (void)downloadImage:(NSURL *)link;
 - (void)shareMedia:(NSURL *)mediaURL;

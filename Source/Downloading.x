@@ -108,6 +108,14 @@ static YTPlayerResponse *YTMUPlayerResponse(YTPlayerViewController *playerVC) {
     ffmpeg.tempName = playerVC.contentVideoID;
     ffmpeg.mediaName = [NSString stringWithFormat:@"%@ - %@", author, title];
     ffmpeg.duration = round(playerVC.currentVideoTotalMediaTime);
+    ffmpeg.songTitle = title;
+    ffmpeg.songAuthor = author;
+
+    NSMutableArray *thumbnailsArray = playerResponse.playerData.videoDetails.thumbnail.thumbnailsArray;
+    YTIThumbnailDetails_Thumbnail *thumbnail = [thumbnailsArray lastObject];
+    if (thumbnail.URL.length > 0) {
+        ffmpeg.coverURLString = [thumbnail.URL stringByReplacingOccurrencesOfString:[NSString stringWithFormat:@"w%u-h%u-", thumbnail.width, thumbnail.width] withString:@"w1200-h1200-"];
+    }
 
     
     NSString *extractedURL = [self getURLFromManifest:[NSURL URLWithString:urlStr]];
@@ -115,8 +123,6 @@ static YTPlayerResponse *YTMUPlayerResponse(YTPlayerViewController *playerVC) {
     if (extractedURL.length > 0) {
         [ffmpeg downloadAudio:extractedURL];
 
-        NSMutableArray *thumbnailsArray = playerResponse.playerData.videoDetails.thumbnail.thumbnailsArray;
-        YTIThumbnailDetails_Thumbnail *thumbnail = [thumbnailsArray lastObject];
         NSData *imageData = [NSData dataWithContentsOfURL:[NSURL URLWithString:thumbnail.URL]];
 
         if (imageData) {

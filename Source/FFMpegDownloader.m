@@ -34,10 +34,68 @@
     [MobileFFmpegConfig setLogDelegate:self];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         int returnCode = [MobileFFmpeg execute:[NSString stringWithFormat:@"-i %@ -c copy %@", audioURL, destinationURL]];
+
+        NSURL *finalSourceURL = destinationURL;
+        if (returnCode == RETURN_CODE_SUCCESS) {
+            // Embed title/artist tags and cover art into the downloaded file.
+            NSURL *taggedURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"%@_tagged.m4a", self.tempName]];
+            [[NSFileManager defaultManager] removeItemAtURL:taggedURL error:nil];
+
+            NSString *coverPath = nil;
+            if (self.coverURLString.length > 0) {
+                NSData *coverData = [NSData dataWithContentsOfURL:[NSURL URLWithString:self.coverURLString]];
+                if (coverData.length > 0) {
+                    coverPath = [[documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"%@_cover.img", self.tempName]] path];
+                    [coverData writeToFile:coverPath atomically:YES];
+                }
+            }
+
+            NSMutableArray *tagArgs = [NSMutableArray arrayWithObjects:@"-i", destinationURL.path, nil];
+            if (coverPath) {
+                [tagArgs addObjectsFromArray:@[@"-i", coverPath, @"-map", @"0:a", @"-map", @"1:v", @"-disposition:v", @"attached_pic"]];
+            }
+            [tagArgs addObjectsFromArray:@[@"-c", @"copy"]];
+            if (self.songTitle.length > 0) {
+                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"title=%@", self.songTitle]]];
+            }
+            if (self.songAuthor.length > 0) {
+                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"artist=%@", self.songAuthor]]];
+                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"album_artist=%@", self.songAuthor]]];
+            }
+            [tagArgs addObject:taggedURL.path];
+
+            int tagReturnCode = [MobileFFmpeg executeWithArguments:tagArgs];
+            if (tagReturnCode != RETURN_CODE_SUCCESS && coverPath) {
+                // Retry without cover art (e.g. unsupported cover format).
+                NSMutableArray *retryArgs = [NSMutableArray arrayWithObjects:@"-i", destinationURL.path, @"-c", @"copy", nil];
+                if (self.songTitle.length > 0) {
+                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"title=%@", self.songTitle]]];
+                }
+                if (self.songAuthor.length > 0) {
+                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"artist=%@", self.songAuthor]]];
+                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"album_artist=%@", self.songAuthor]]];
+                }
+                [retryArgs addObject:taggedURL.path];
+                tagReturnCode = [MobileFFmpeg executeWithArguments:retryArgs];
+            }
+            if (tagReturnCode == RETURN_CODE_SUCCESS && [[NSFileManager defaultManager] fileExistsAtPath:taggedURL.path]) {
+                finalSourceURL = taggedURL;
+            }
+            if (coverPath) {
+                [[NSFileManager defaultManager] removeItemAtURL:[NSURL fileURLWithPath:coverPath] error:nil];
+            }
+        }
+
         dispatch_async(dispatch_get_main_queue(), ^{
             if (returnCode == RETURN_CODE_SUCCESS) {
                 [self.hud hideAnimated:YES];
-                BOOL isMoved = [[NSFileManager defaultManager] moveItemAtURL:destinationURL toURL:outputURL error:nil];
+                BOOL isMoved = [[NSFileManager defaultManager] moveItemAtURL:finalSourceURL toURL:outputURL error:nil];
+                if (finalSourceURL != destinationURL) {
+                    [[NSFileManager defaultManager] removeItemAtURL:destinationURL error:nil];
+                    if (!isMoved) {
+                        [[NSFileManager defaultManager] removeItemAtURL:finalSourceURL error:nil];
+                    }
+                }
 
                 if (isMoved) {
                     [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadDataNotification" object:nil];
