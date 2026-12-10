@@ -30,6 +30,34 @@ static YTPlayerResponse *YTMUPlayerResponse(YTPlayerViewController *playerVC) {
     return nil;
 }
 
+// Returns YES if the string contains Japanese kana (hiragana/katakana).
+// Such strings are Japanese titles and must not be converted to Simplified.
+static BOOL YTMUContainsJapaneseKana(NSString *string) {
+    NSUInteger length = string.length;
+    for (NSUInteger i = 0; i < length; i++) {
+        unichar c = [string characterAtIndex:i];
+        if ((c >= 0x3040 && c <= 0x309F) ||   // Hiragana
+            (c >= 0x30A0 && c <= 0x30FF) ||   // Katakana (incl. ー and ・)
+            (c >= 0x31F0 && c <= 0x31FF) ||   // Katakana phonetic extensions
+            (c >= 0xFF66 && c <= 0xFF9D)) {   // Halfwidth katakana
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// Converts Traditional Chinese characters to Simplified with ICU's
+// Traditional-Simplified transform. Strings containing Japanese kana
+// are returned unchanged.
+static NSString *YTMUSimplifiedChinese(NSString *string) {
+    if (string.length == 0 || YTMUContainsJapaneseKana(string)) {
+        return string;
+    }
+    NSMutableString *mutable = [NSMutableString stringWithString:string];
+    CFStringTransform((__bridge CFMutableStringRef)mutable, NULL, CFSTR("Traditional-Simplified"), false);
+    return mutable;
+}
+
 @interface ELMTouchCommandPropertiesHandler : NSObject
 - (void)downloadAudio:(YTPlayerViewController *)playerResponse;
 - (void)downloadCoverImage:(YTPlayerViewController *)playerResponse;
@@ -102,6 +130,10 @@ static YTPlayerResponse *YTMUPlayerResponse(YTPlayerViewController *playerVC) {
 
     NSString *title = [playerResponse.playerData.videoDetails.title stringByReplacingOccurrencesOfString:@"/" withString:@""];
     NSString *author = [playerResponse.playerData.videoDetails.author stringByReplacingOccurrencesOfString:@"/" withString:@""];
+    // Use Simplified Chinese for filenames and tags (Japanese titles untouched),
+    // so the .m4a name, cover .png name and embedded tags all agree.
+    title = YTMUSimplifiedChinese(title);
+    author = YTMUSimplifiedChinese(author);
     NSString *urlStr = playerResponse.playerData.streamingData.hlsManifestURL;
 
     FFMpegDownloader *ffmpeg = [[FFMpegDownloader alloc] init];

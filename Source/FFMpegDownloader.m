@@ -1,5 +1,33 @@
 #import "FFMpegDownloader.h"
 
+// Returns YES if the string contains Japanese kana (hiragana/katakana).
+// Such strings are Japanese titles and must not be converted to Simplified.
+static BOOL YTMUContainsJapaneseKana(NSString *string) {
+    NSUInteger length = string.length;
+    for (NSUInteger i = 0; i < length; i++) {
+        unichar c = [string characterAtIndex:i];
+        if ((c >= 0x3040 && c <= 0x309F) ||   // Hiragana
+            (c >= 0x30A0 && c <= 0x30FF) ||   // Katakana (incl. ー and ・)
+            (c >= 0x31F0 && c <= 0x31FF) ||   // Katakana phonetic extensions
+            (c >= 0xFF66 && c <= 0xFF9D)) {   // Halfwidth katakana
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// Converts Traditional Chinese characters to Simplified with ICU's
+// Traditional-Simplified transform. Strings containing Japanese kana
+// are returned unchanged.
+static NSString *YTMUSimplifiedChinese(NSString *string) {
+    if (string.length == 0 || YTMUContainsJapaneseKana(string)) {
+        return string;
+    }
+    NSMutableString *mutable = [NSMutableString stringWithString:string];
+    CFStringTransform((__bridge CFMutableStringRef)mutable, NULL, CFSTR("Traditional-Simplified"), false);
+    return mutable;
+}
+
 @implementation FFMpegDownloader {
 
     Statistics *statistics;
@@ -54,13 +82,21 @@
             if (coverPath) {
                 [tagArgs addObjectsFromArray:@[@"-i", coverPath, @"-map", @"0:a", @"-map", @"1:v", @"-disposition:v", @"attached_pic"]];
             }
-            [tagArgs addObjectsFromArray:@[@"-c", @"copy"]];
-            if (self.songTitle.length > 0) {
-                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"title=%@", self.songTitle]]];
+            // Copy audio as-is; re-encode cover to JPEG so any source format
+            // (JPEG/PNG/WebP) embeds as a universally readable covr image.
+            [tagArgs addObjectsFromArray:@[@"-c:a", @"copy"]];
+            if (coverPath) {
+                [tagArgs addObjectsFromArray:@[@"-c:v", @"mjpeg", @"-frames:v", @"1"]];
             }
-            if (self.songAuthor.length > 0) {
-                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"artist=%@", self.songAuthor]]];
-                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"album_artist=%@", self.songAuthor]]];
+            // Write tags in Simplified Chinese (Japanese titles untouched).
+            NSString *tagTitle = YTMUSimplifiedChinese(self.songTitle);
+            NSString *tagAuthor = YTMUSimplifiedChinese(self.songAuthor);
+            if (tagTitle.length > 0) {
+                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"title=%@", tagTitle]]];
+            }
+            if (tagAuthor.length > 0) {
+                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"artist=%@", tagAuthor]]];
+                [tagArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"album_artist=%@", tagAuthor]]];
             }
             [tagArgs addObject:taggedURL.path];
 
@@ -68,12 +104,12 @@
             if (tagReturnCode != RETURN_CODE_SUCCESS && coverPath) {
                 // Retry without cover art (e.g. unsupported cover format).
                 NSMutableArray *retryArgs = [NSMutableArray arrayWithObjects:@"-i", destinationURL.path, @"-c", @"copy", nil];
-                if (self.songTitle.length > 0) {
-                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"title=%@", self.songTitle]]];
+                if (tagTitle.length > 0) {
+                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"title=%@", tagTitle]]];
                 }
-                if (self.songAuthor.length > 0) {
-                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"artist=%@", self.songAuthor]]];
-                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"album_artist=%@", self.songAuthor]]];
+                if (tagAuthor.length > 0) {
+                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"artist=%@", tagAuthor]]];
+                    [retryArgs addObjectsFromArray:@[@"-metadata", [NSString stringWithFormat:@"album_artist=%@", tagAuthor]]];
                 }
                 [retryArgs addObject:taggedURL.path];
                 tagReturnCode = [MobileFFmpeg executeWithArguments:retryArgs];
