@@ -62,7 +62,8 @@ jobs:
       - name: Install Dependencies
         run: |
           brew unlink xz || true
-          brew install make ldid
+          brew unlink openssl@3 || true
+          brew install make ldid || { brew link --overwrite openssl@1.1 || true; brew install make ldid; }
 
       - name: Set PATH environment variables
         run: |
